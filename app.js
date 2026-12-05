@@ -256,7 +256,8 @@ function render() {
   highlight(lastTypes, true);
 }
 
-/* ---- Archive line under a result: the archive number (for removal requests by email). ---- */
+/* ---- Archive line under a result: the archive number (for removal requests by email), shown as
+   "ID xxxxxxxx". No "#" in front of it: the eight characters contain letters. ---- */
 function archiveHtml() {
   if (exampleKey) {
     /* Example photos are never archived; show the block greyed out so visitors see what happens with their own. */
@@ -269,7 +270,7 @@ function archiveHtml() {
     (locSent === "exif" ? ", with the location your camera recorded, rounded to about 1&nbsp;km" :
      locSent === "device" ? ", with your location, rounded to about 1&nbsp;km" :
      locSent === "failed" ? " (your location wasn’t available, so it went in without one)" : "") +
-    ' (#' + esc(lastId.slice(0, 8)) + ").</p></section>";
+    ' (ID ' + esc(lastId.slice(0, 8)) + ").</p></section>";
 }
 function postFlag(payload) {
   return getTurnstileToken()
