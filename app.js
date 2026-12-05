@@ -55,21 +55,43 @@ function getTurnstileToken(onBox) {
   return p;
 }
 /* One token request. Cloudflare's check can fail once on a weak phone signal and pass a moment
-   later, so a failed check is run again: three tries in all, 1.5 s apart, 45 s at most. */
+   later, so a failed check is run again: three tries in all, 1.5 s apart, 45 s at most.
+   A try has also failed when Cloudflare's frame sends nothing for TS_QUIET_MS. Cloudflare's own
+   script reports a silent frame only after about 42 s (its code 300030), which left the 45 s no
+   room for a second try. After 30 s of silence the second try has 13.5 s. The limit is not shorter,
+   because the frame is a file of about 227 KB that no browser keeps: a connection of 128 kbit/s
+   needs 14 s for it before the frame can send anything, and a slower one needs longer. */
+var TS_QUIET_MS = 30000;
+/* Cloudflare's frame answers Cloudflare's script about once a second while a check runs. Any
+   message from the frame tells the waiting request that the frame is running. */
+window.addEventListener("message", function (e) {
+  if (e.origin === "https://challenges.cloudflare.com" && tsWaiter) tsWaiter.heard();
+});
 function tsOnce(onBox) {
   tsFail = "";
   return new Promise(function (resolve) {
-    var done = false, errors = 0, timer = null;
+    var done = false, errors = 0, timer = null, quiet = null, again = null, trying = false, boxUp = false;
     function finish(token, why) {
       if (done) return;
-      done = true; clearTimeout(timer); tsWaiter = null; tsStop = null;
+      done = true; clearTimeout(timer); clearTimeout(quiet); clearTimeout(again); tsWaiter = null; tsStop = null;
       /* Cloudflare does not say that its tick box is gone after a time-out or a reset, so the outline goes here. */
       $("ts").classList.remove("needs-you");
       if (!token) { tsFail = why; try { if (tsWidget !== null) window.turnstile.reset(tsWidget); } catch (e) {} }
       resolve(token || "");
     }
     function wait(ms) { clearTimeout(timer); timer = setTimeout(function () { finish("", tsFail || "timeout"); }, ms); }
+    /* The frame has TS_QUIET_MS to send something: from the start of a try, and again from each message.
+       A silent try keeps the code of an earlier try, so "timeout" still means no answer in 45 s. */
+    function listen() { clearTimeout(quiet); quiet = setTimeout(function () { failed(tsFail || "timeout"); }, TS_QUIET_MS); }
+    /* This try gave no token. The next one starts 1.5 s later; a token that arrives in between still counts. */
+    function failed(why) {
+      trying = false; clearTimeout(quiet);
+      tsFail = why;
+      if (++errors < 3) again = setTimeout(function () { if (!done) run(); }, 1500);
+      else finish("", tsFail);
+    }
     function run() {
+      trying = true; listen();
       try {
         if (tsWidget === null) tsWidget = window.turnstile.render("#ts", TS_OPTIONS);
         else window.turnstile.reset(tsWidget);
@@ -78,13 +100,17 @@ function tsOnce(onBox) {
     }
     tsWaiter = {
       token: function (t) { finish(t, "empty"); },
-      error: function (code) {
-        tsFail = String(code || "error");
-        if (++errors < 3) setTimeout(function () { if (!done) run(); }, 1500);
-        else finish("", tsFail);
+      /* An error that arrives between two tries belongs to the try that has already failed. */
+      error: function (code) { if (trying) failed(String(code || "error")); },
+      heard: function () { if (trying && !boxUp) listen(); },
+      /* While the tick box is showing, wait as long as Cloudflare does (120 s) for the tick; the
+         silence limit rests, and a box that appears between two tries keeps its try. */
+      box: function (showing) {
+        boxUp = showing;
+        if (showing) { wait(125000); clearTimeout(quiet); clearTimeout(again); trying = true; }
+        else if (trying) listen();
+        if (onBox) onBox(showing);
       },
-      /* While the tick box is showing, wait as long as Cloudflare does (120 s) for the tick. */
-      box: function (showing) { if (showing) wait(125000); if (onBox) onBox(showing); },
       stop: function (why) { finish("", why); }
     };
     tsStop = function () { finish("", "cancelled"); };
