@@ -37,8 +37,11 @@ var TS_OPTIONS = {
   /* Cloudflare occasionally asks the visitor to tick a box. Bring it into view and say so,
      because by now the page has scrolled down to the results block. */
   "before-interactive-callback": function () {
+    /* Only while a request waits for a token: a box event that arrives after the request has ended
+       must not bring the outline back. */
+    if (!tsWaiter) return;
     var ts = $("ts"); ts.classList.add("needs-you"); ts.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (tsWaiter) tsWaiter.box(true);
+    tsWaiter.box(true);
   },
   "after-interactive-callback": function () {
     $("ts").classList.remove("needs-you");
@@ -91,7 +94,7 @@ function tsOnce(onBox) {
       else finish("", tsFail);
     }
     function run() {
-      trying = true; listen();
+      trying = true; boxUp = false; listen();
       try {
         if (tsWidget === null) tsWidget = window.turnstile.render("#ts", TS_OPTIONS);
         else window.turnstile.reset(tsWidget);
@@ -104,11 +107,11 @@ function tsOnce(onBox) {
       error: function (code) { if (trying) failed(String(code || "error")); },
       heard: function () { if (trying && !boxUp) listen(); },
       /* While the tick box is showing, wait as long as Cloudflare does (120 s) for the tick; the
-         silence limit rests, and a box that appears between two tries keeps its try. */
+         silence limit rests, and a box that appears between two tries keeps its try. The 125 s are
+         for the tick alone: once the box is gone, the check has its 45 s again. */
       box: function (showing) {
-        boxUp = showing;
-        if (showing) { wait(125000); clearTimeout(quiet); clearTimeout(again); trying = true; }
-        else if (trying) listen();
+        if (showing) { boxUp = true; wait(125000); clearTimeout(quiet); clearTimeout(again); trying = true; }
+        else if (boxUp) { boxUp = false; wait(45000); if (trying) listen(); }
         if (onBox) onBox(showing);
       },
       stop: function (why) { finish("", why); }
