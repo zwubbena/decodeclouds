@@ -63,6 +63,8 @@ function tsOnce(onBox) {
     function finish(token, why) {
       if (done) return;
       done = true; clearTimeout(timer); tsWaiter = null; tsStop = null;
+      /* Cloudflare does not say that its tick box is gone after a time-out or a reset, so the outline goes here. */
+      $("ts").classList.remove("needs-you");
       if (!token) { tsFail = why; try { if (tsWidget !== null) window.turnstile.reset(tsWidget); } catch (e) {} }
       resolve(token || "");
     }
@@ -442,12 +444,16 @@ function loadFile(f, example) {
       .catch(function () {});
   }
   $("fname").textContent = (f.name === "image.jpg" ? "Photo ready" : f.name) + " · " + Math.round(f.size / 1024) + " KB";
+  pvi.alt = "Your sky photo"; /* the example menu below gives an example its own description */
   block.hidden = true; result.innerHTML = ""; lastTypes = null; highlight([]);
   lastId = null; exifInfo = {}; locSent = null; lastFlagged = false; flaggedTypes = {}; flagBusy = {};
   var r = new FileReader();
   r.onload = function () {
     if (gen !== photoGen) return;
     pvi.src = r.result; pv.hidden = false; drop.hidden = true; $("reset-btn").disabled = false;
+    /* The file input is invisible and its label is hidden now, so the input leaves the page too:
+       no Tab stop, and nothing for a screen reader, that the page does not show. Reset brings it back. */
+    pick.hidden = true;
     if (example) {
       /* Example photos go as-is; their date is not meaningful. */
       exifInfo = {}; photoAt = null; photoSrc = null; mime = f.type; b64 = r.result.split(",")[1]; setLocOption();
@@ -464,13 +470,15 @@ function loadFile(f, example) {
 pick.addEventListener("change", function (e) { $("example").value = ""; loadFile(e.target.files && e.target.files[0]); });
 /* "Or try an example": fetch one of the site's own photos and treat it as the chosen file. */
 $("example").addEventListener("change", function () {
-  var key = this.value, p = PHOTOS[key]; if (!p) return;
+  /* "Choose a cloud" picked while an example is loaded clears the example, as Reset does. */
+  var key = this.value, p = PHOTOS[key]; if (!p) { if (!key && exampleKey) resetAll(); return; }
   var sel = this; sel.disabled = true;
   fetch(p.src).then(function (r) { if (!r.ok) throw new Error("fetch"); return r.blob(); })
     .then(function (blob) {
       var name = "example-" + key.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".jpg";
       loadFile(new File([blob], name, { type: blob.type || "image/jpeg" }), key);
       $("fname").textContent = "Example: " + (INFO[key] ? key : (PHOTO_EXTRA[key] ? PHOTO_EXTRA[key].name : key));
+      pvi.alt = p.alt || "Example photo"; /* the description the pop-up gives the same photo */
     })
     .catch(function () { sel.value = ""; })
     .then(function () { sel.disabled = false; });
@@ -482,7 +490,7 @@ function resetAll() {
   photoGen++; if (inFlight) { inFlight.abort(); inFlight = null; } if (tsStop) tsStop();
   currentFile = null; photoAt = null; photoSrc = null; sentW = null; sentH = null; go.textContent = "Identify clouds";
   lastId = null; exifInfo = {}; locSent = null; lastFlagged = false; flaggedTypes = {}; flagBusy = {}; exampleKey = null; $("example").value = "";
-  pick.value = ""; b64 = null; origSha256 = null; locWanted = false; pv.hidden = true; pvi.src = ""; drop.hidden = false; go.disabled = true; $("reset-btn").disabled = true;
+  pick.value = ""; pick.hidden = false; b64 = null; origSha256 = null; locWanted = false; pv.hidden = true; pvi.src = ""; drop.hidden = false; go.disabled = true; $("reset-btn").disabled = true;
   block.hidden = true; result.innerHTML = ""; lastTypes = null; $("fname").textContent = ""; highlight([]);
   setLocOption();
 }
